@@ -14,6 +14,7 @@ import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as MainIndexRouteImport } from './routes/_main/index'
 import { Route as ApiStatusRouteImport } from './routes/api/status'
+import { Route as ApiSummaryRouteImport } from './routes/api/summary'
 import { Route as OgImageDotwebpRouteImport } from './routes/og/image[.]webp'
 
 const MainRouteRoute = MainRouteRouteImport.update({
@@ -40,6 +41,11 @@ const ApiStatusRoute = ApiStatusRouteImport.update({
   path: '/api/status',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSummaryRoute = ApiSummaryRouteImport.update({
+  id: '/api/summary',
+  path: '/api/summary',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OgImageDotwebpRoute = OgImageDotwebpRouteImport.update({
   id: '/og/image.webp',
   path: '/og/image.webp',
@@ -51,12 +57,14 @@ export interface FileRoutesByFullPath {
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/status': typeof ApiStatusRoute
+  '/api/summary': typeof ApiSummaryRoute
   '/og/image.webp': typeof OgImageDotwebpRoute
 }
 export interface FileRoutesByTo {
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/status': typeof ApiStatusRoute
+  '/api/summary': typeof ApiSummaryRoute
   '/og/image.webp': typeof OgImageDotwebpRoute
   '/': typeof MainIndexRoute
 }
@@ -66,21 +74,34 @@ export interface FileRoutesById {
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/status': typeof ApiStatusRoute
+  '/api/summary': typeof ApiSummaryRoute
   '/og/image.webp': typeof OgImageDotwebpRoute
   '/_main/': typeof MainIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/robots.txt' | '/sitemap.xml' | '/api/status' | '/og/image.webp'
+    | '/'
+    | '/robots.txt'
+    | '/sitemap.xml'
+    | '/api/status'
+    | '/api/summary'
+    | '/og/image.webp'
   fileRoutesByTo: FileRoutesByTo
-  to: '/robots.txt' | '/sitemap.xml' | '/api/status' | '/og/image.webp' | '/'
+  to:
+    | '/robots.txt'
+    | '/sitemap.xml'
+    | '/api/status'
+    | '/api/summary'
+    | '/og/image.webp'
+    | '/'
   id:
     | '__root__'
     | '/_main'
     | '/robots.txt'
     | '/sitemap.xml'
     | '/api/status'
+    | '/api/summary'
     | '/og/image.webp'
     | '/_main/'
   fileRoutesById: FileRoutesById
@@ -90,6 +111,7 @@ export interface RootRouteChildren {
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   ApiStatusRoute: typeof ApiStatusRoute
+  ApiSummaryRoute: typeof ApiSummaryRoute
   OgImageDotwebpRoute: typeof OgImageDotwebpRoute
 }
 
@@ -130,6 +152,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiStatusRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/summary': {
+      id: '/api/summary'
+      path: '/api/summary'
+      fullPath: '/api/summary'
+      preLoaderRoute: typeof ApiSummaryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/og/image.webp': {
       id: '/og/image.webp'
       path: '/og/image.webp'
@@ -157,6 +186,7 @@ const rootRouteChildren: RootRouteChildren = {
   RobotsDottxtRoute: RobotsDottxtRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   ApiStatusRoute: ApiStatusRoute,
+  ApiSummaryRoute: ApiSummaryRoute,
   OgImageDotwebpRoute: OgImageDotwebpRoute,
 }
 export const routeTree = rootRouteImport
