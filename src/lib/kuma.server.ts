@@ -1,7 +1,9 @@
 import * as z from 'zod'
 
 import { ENV } from '@/env'
-import { MAX_READING_AGE, POLL_INTERVAL } from '@/lib/status'
+import { freshSnapshot, POLL_INTERVAL, ServiceState } from '@/lib/status'
+
+const RETRY_INTERVAL = 15_000
 
 const monitor = z.object({ id: z.number(), name: z.string() })
 
@@ -27,17 +29,19 @@ const page = z.object({
 
 const history = z.object({ incidents: z.array(incident) })
 
+const heartbeat = z.object({
+  status: z.union([
+    z.literal(ServiceState.Down),
+    z.literal(ServiceState.Operational),
+    z.literal(ServiceState.Pending),
+    z.literal(ServiceState.Maintenance),
+  ]),
+  time: timestamp,
+  ping: z.number().nonnegative().nullable().default(null),
+})
+
 const polling = z.object({
-  heartbeatList: z.record(
-    z.string(),
-    z.array(
-      z.object({
-        status: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
-        time: timestamp,
-        ping: z.number().nonnegative().nullable().default(null),
-      }),
-    ),
-  ),
+  heartbeatList: z.record(z.string(), z.array(heartbeat)),
   uptimeList: z.record(z.string(), z.number().min(0).max(1).nullable()),
 })
 
@@ -62,6 +66,7 @@ async function fetchKuma<T>(source: string, path: string, schema: z.ZodType<T>) 
     // Do not log upstream payloads or the private Kuma URL.
     if (error instanceof z.ZodError) {
       const issue = error.issues[0]
+
       console.warn(`Invalid Kuma ${source} response at ${issue?.path.join('.')} (${issue?.code}).`)
 
       return { data: null, transient: false }
@@ -89,11 +94,14 @@ function buildSnapshot(
     })),
   }))
 
+  const currentIncidentIds = new Set(metadata.incidents.map(({ id }) => id))
+  const pastIncidents = recent?.incidents.filter(({ id }) => !currentIncidentIds.has(id)) ?? null
+
   return {
     groups,
     incidents: metadata.incidents,
     maintenance: metadata.maintenanceList,
-    history: recent?.incidents.filter((item) => !metadata.incidents.some(({ id }) => id === item.id)) ?? null,
+    history: pastIncidents,
     fetchedAt: Date.now(),
   }
 }
@@ -110,8 +118,10 @@ async function refreshSnapshot() {
 
   if (!slug) {
     console.warn('KUMA_URL must include /status/<slug>')
+
     failed = true
     retryAt = startedAt + POLL_INTERVAL
+
     return
   }
 
@@ -131,7 +141,7 @@ async function refreshSnapshot() {
   }
 
   // Count upstream latency within the polling interval.
-  retryAt = startedAt + (failed ? 15_000 : POLL_INTERVAL)
+  retryAt = startedAt + (failed ? RETRY_INTERVAL : POLL_INTERVAL)
 }
 
 export async function getStatus() {
@@ -147,7 +157,7 @@ export async function getStatus() {
 
   const now = Date.now()
 
-  if (snapshot && now - snapshot.fetchedAt >= MAX_READING_AGE) snapshot = null
+  snapshot = freshSnapshot(snapshot, now)
 
   return { snapshot, failed, now }
 }

@@ -57,6 +57,9 @@ jobs:
       - name: Check types
         run: pnpm typecheck
 
+      - name: Run tests
+        run: pnpm test
+
       - name: Check unused code and dependencies
         env:
           KUMA_URL: https://kuma.example.com/status/default

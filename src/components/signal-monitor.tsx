@@ -8,7 +8,7 @@ import wide from '@/assets/nl12.json'
 import enclosure from '@/assets/nl12.webp'
 import compact from '@/assets/nl12-compact.json'
 import smallEnclosure from '@/assets/nl12-compact.webp'
-import { labels, utc } from '@/lib/status'
+import { labels, ServiceState, utc } from '@/lib/status'
 
 const placement =
   'absolute top-(--y) left-(--x) h-(--h) w-(--w) compact:top-(--top) compact:left-(--left) compact:h-(--height) compact:w-(--width)'
@@ -26,6 +26,29 @@ function plate(part: keyof typeof wide) {
   } as React.CSSProperties
 }
 
+function buildWaveform(checks: Service['checks']) {
+  const step = 100 / Math.max(1, checks.length - 1)
+  const ceiling = Math.max(1, ...checks.map((check) => check.ping ?? 0)) * 1.12
+  const points = checks.map(({ status, ping }) => {
+    if (status !== ServiceState.Operational || ping === null) return null
+
+    return { ping, y: 98 - (ping / ceiling) * 96 }
+  })
+
+  let line = ''
+
+  for (const [index, point] of points.entries()) {
+    if (!point) continue
+
+    // Start a new segment after each gap in the readings.
+    const command = points[index - 1] ? 'L' : 'M'
+
+    line += `${command}${index * step} ${point.y}`
+  }
+
+  return { line, points, step }
+}
+
 type DisplayProps = {
   service: Service
 }
@@ -40,24 +63,9 @@ function Display(props: DisplayProps) {
   const index = Math.min(cursor ?? last, last)
   const check = checks[index]
 
-  const reading = check?.status === 1 && check.ping !== null ? check.ping : null
-  const latency = reading === null ? '' : `, ${reading} ms`
-
-  const ceiling = Math.max(1, ...checks.map((beat) => beat.ping ?? 0)) * 1.12
-  const step = 100 / Math.max(1, last)
-
-  let line = ''
-  let gap = true
-
-  for (const [i, beat] of checks.entries()) {
-    if (beat.ping === null || beat.status !== 1) {
-      gap = true
-      continue
-    }
-
-    line += `${gap ? 'M' : 'L'}${i * step} ${98 - (beat.ping / ceiling) * 96}`
-    gap = false
-  }
+  const { line, points, step } = buildWaveform(checks)
+  const point = points[index]
+  const latency = point ? `, ${point.ping} ms` : ''
 
   return (
     <div
@@ -73,17 +81,19 @@ function Display(props: DisplayProps) {
       >
         <div className='max-h-[5em] overflow-auto compact:max-h-[2.5em]'>{service.name}</div>
         <strong className='mt-[1.35cqw] block text-[5.1cqw] leading-[1.05] font-medium tracking-[-.045em] tabular-nums compact:mt-0 compact:text-[7cqw] compact:whitespace-nowrap'>
-          {reading ?? '—'}{' '}
+          {point?.ping ?? '—'}{' '}
           <small className='font-mono text-[1.8cqw] leading-[normal] font-normal tracking-heading text-[#ccc] compact:text-[3.25cqw]'>
             ms
           </small>
         </strong>
       </div>
+
       <div className='border-l border-[#fff2] pl-[2.4cqw] font-mono text-[1.38cqw] leading-[normal] tracking-heading text-[#dedede] compact:border-l-0 compact:pl-0 compact:text-[3.25cqw]'>
         <div className='flex justify-between gap-2'>
-          <span>{cursor === undefined ? 'Response time' : labels[check?.status ?? 4]}</span>
+          <span>{cursor === undefined ? 'Response time' : labels[check?.status ?? ServiceState.Unknown]}</span>
           <span className='text-[#ff844a]'>{check ? utc(check.time) : 'No signal'}</span>
         </div>
+
         <div className='relative mt-[1.5cqw] h-[9cqw] border-b border-[#ffffff16] bg-grid bg-size-[10%_25%] focus-within:outline-2 focus-within:outline-offset-3 focus-within:outline-[#ff905c] compact:mt-[2cqw] compact:h-[18cqw]'>
           {line && (
             <svg className='size-full' viewBox='0 0 100 100' preserveAspectRatio='none' aria-hidden='true'>
@@ -98,16 +108,18 @@ function Display(props: DisplayProps) {
             </svg>
           )}
           {!line && <span className='absolute inset-0 grid place-items-center'>No response data</span>}
+
           {check && (
             <div className='absolute inset-y-0 w-px bg-[#ffffff50]' style={{ left: `${index * step}%` }}>
-              {reading !== null && (
+              {point && (
                 <i
                   className='absolute size-[.85cqw] -translate-1/2 rounded-full bg-[#ff7236] shadow-[0_0_6px_#ff561c80] compact:size-[1.8cqw]'
-                  style={{ top: `${98 - (reading / ceiling) * 96}%` }}
+                  style={{ top: `${point.y}%` }}
                 />
               )}
             </div>
           )}
+
           {check && (
             <input
               type='range'
@@ -123,8 +135,10 @@ function Display(props: DisplayProps) {
               onPointerMove={(event) => {
                 if (event.pointerType !== 'mouse') return
 
-                const rect = event.currentTarget.getBoundingClientRect()
-                setCursor(Math.max(0, Math.round(((event.clientX - rect.left) / rect.width) * last)))
+                const { left, width } = event.currentTarget.getBoundingClientRect()
+                const position = (event.clientX - left) / width
+
+                setCursor(Math.max(0, Math.round(position * last)))
               }}
               onPointerLeave={() => {
                 setCursor(undefined)
@@ -148,6 +162,7 @@ type SignalMonitorProps = {
 
 export function SignalMonitor(props: SignalMonitorProps) {
   const { service, services, onSelect } = props
+
   const index = services.indexOf(service)
 
   return (

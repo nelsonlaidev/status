@@ -16,6 +16,7 @@
     "preview": "vite preview",
     "spellcheck": "cspell lint --no-progress",
     "start": "node --import varlock/auto-load .output/server/index.mjs",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -58,7 +59,8 @@
     "oxlint-tsgolint": "7.1.2000",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
-    "vite": "8.4.6"
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
   },
   "engines": {
     "node": ">=24.15.0"

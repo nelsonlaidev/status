@@ -11,7 +11,7 @@ import { IconButton } from '@/components/icon-button'
 import { SignalMonitor } from '@/components/signal-monitor'
 import { getStatus } from '@/lib/kuma.server'
 import { createSeoHead } from '@/lib/seo'
-import { labels, MAX_READING_AGE, overallStatus, POLL_INTERVAL, serviceState, utc } from '@/lib/status'
+import { freshSnapshot, getServiceState, labels, overallStatus, POLL_INTERVAL, ServiceState, utc } from '@/lib/status'
 
 const initialStatus = createServerFn({ method: 'GET' }).handler(getStatus)
 
@@ -31,7 +31,14 @@ const heading = 'mb-5 text-[clamp(1.6rem,2.45vw,2.15rem)] leading-heading font-h
 
 const columns = 'grid w-full grid-cols-[26%_1fr_15%_17%] items-center text-left narrow:grid-cols-[31%_1fr_16%_20%]'
 const dot = 'size-[.54em] flex-none rounded-full bg-current'
-const stateColors = ['text-destructive', 'text-positive', 'text-warning', 'text-info', 'text-muted'] as const
+
+const stateColors = {
+  [ServiceState.Down]: 'text-destructive',
+  [ServiceState.Operational]: 'text-positive',
+  [ServiceState.Pending]: 'text-warning',
+  [ServiceState.Maintenance]: 'text-info',
+  [ServiceState.Unknown]: 'text-muted',
+} as const
 
 type IncidentProps = {
   incident: Snapshot['incidents'][number]
@@ -39,6 +46,7 @@ type IncidentProps = {
 
 function Incident(props: IncidentProps) {
   const { incident } = props
+
   const date = new Date(incident.createdDate).toISOString()
 
   return (
@@ -64,9 +72,10 @@ type ServiceRowProps = {
 
 function ServiceRow(props: ServiceRowProps) {
   const { service, now, active, onSelect } = props
-  const state = serviceState(service, now)
 
+  const state = getServiceState(service, now)
   let percentage = '—'
+
   if (service.uptime !== null) {
     // Avoid rounding a short outage up to perfect uptime.
     percentage = service.uptime === 1 ? '100%' : `${Math.min(service.uptime * 100, 99.99).toFixed(2)}%`
@@ -100,7 +109,7 @@ function ServiceRow(props: ServiceRowProps) {
             className={cn(
               stateColors[beat.status],
               'h-full max-w-1.5 flex-1 rounded-[1px] bg-current',
-              beat.status === 1 && 'opacity-64 hover:opacity-100',
+              beat.status === ServiceState.Operational && 'opacity-64 hover:opacity-100',
             )}
             title={`${utc(beat.time)} · ${labels[beat.status]}`}
           />
@@ -124,10 +133,8 @@ function ServiceRow(props: ServiceRowProps) {
   )
 }
 
-function RouteComponent() {
-  const initial = Route.useLoaderData()
+function useStatus(initial: Awaited<ReturnType<typeof getStatus>>) {
   const [status, setStatus] = useState(initial)
-  const [selected, setSelected] = useState<number>()
   const [busy, setBusy] = useState(false)
   const pendingRef = useRef(false)
 
@@ -139,17 +146,23 @@ function RouteComponent() {
 
     try {
       const response = await fetch('/api/status', { signal: AbortSignal.timeout(9000) })
-      if (!response.ok && response.status !== 503) throw new Error('Refresh failed')
+
+      if (!response.ok && response.status !== 503) {
+        throw new Error('Refresh failed')
+      }
 
       const data = (await response.json()) as typeof initial
-      if (typeof data.now !== 'number' || !('snapshot' in data)) throw new Error('Invalid status response')
+
+      if (typeof data.now !== 'number' || typeof data.failed !== 'boolean' || !('snapshot' in data)) {
+        throw new Error('Invalid status response')
+      }
 
       setStatus(data)
     } catch {
       const now = Date.now()
 
       setStatus(({ snapshot }) => ({
-        snapshot: snapshot && now - snapshot.fetchedAt < MAX_READING_AGE ? snapshot : null,
+        snapshot: freshSnapshot(snapshot, now),
         failed: true,
         now,
       }))
@@ -169,16 +182,26 @@ function RouteComponent() {
     }
   }, [refresh])
 
+  return { status, busy, refresh }
+}
+
+function RouteComponent() {
+  const initial = Route.useLoaderData()
+  const { status, busy, refresh } = useStatus(initial)
+  const [selected, setSelected] = useState<number>()
+
   const { snapshot, failed, now } = status
+  const summary = overallStatus(snapshot, now, failed)
+
   const services = snapshot?.groups.flatMap((group) => group.services) ?? []
   const current = services.find((item) => item.id === selected) ?? services[0]
-  const summary = overallStatus(snapshot, now, failed)
 
   return (
     <>
       <h1 className='ml-[-0.056em] text-[clamp(3.6rem,6.2vw,5.6rem)] leading-display font-heading tracking-display after:ml-[.063em] after:inline-block after:size-[.117em] after:rounded-[20%] after:bg-orange compact:text-[clamp(2.65rem,12vw,4.35rem)]'>
         Status
       </h1>
+
       <div className='mt-[1.1rem] flex flex-wrap items-center justify-between text-[clamp(1.1rem,1.42vw,1.25rem)] compact:mt-4 compact:flex-col compact:items-start'>
         <p aria-live='polite' className='flex items-center gap-3'>
           <span className={cn(dot, stateColors[summary.state], 'ml-1 ring-4 ring-current/11')} />
@@ -205,9 +228,11 @@ function RouteComponent() {
           Retrying automatically.
         </p>
       )}
+
       {snapshot?.incidents.map((incident) => (
         <Incident key={incident.id} incident={incident} />
       ))}
+
       {snapshot?.maintenance.map((item) => (
         <article className={notice} key={item.id}>
           <h3 className={noticeTitle}>Maintenance · {item.title}</h3>
